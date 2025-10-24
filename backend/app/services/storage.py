@@ -12,5 +12,6 @@ def local_save_image(file_bytes: bytes, filename: str) -> Tuple[str, str]:
     filepath = os.path.join(settings.storage_local_path, filename)
     with open(filepath, "wb") as f:
         f.write(file_bytes)
-    # No thumb generation yet for MVP
-    return filepath, filepath
+    # Return web-accessible URL path via StaticFiles mount
+    url_path = f"/images/{filename}"
+    return url_path, url_path

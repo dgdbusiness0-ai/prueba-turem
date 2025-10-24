@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Query
 from sqlalchemy.orm import Session
 from ..api.deps import get_current_user, get_db
 from ..models.garment import Garment
@@ -11,8 +11,24 @@ router = APIRouter(prefix="/wardrobe", tags=["wardrobe"])
 
 
 @router.get("/", response_model=list[GarmentOut])
-def list_garments(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    items = db.query(Garment).filter((Garment.user_id == current_user.id) | (Garment.is_catalog == True)).all()
+def list_garments(
+    type: str | None = Query(None),
+    dominant_color: str | None = Query(None),
+    season: str | None = Query(None),
+    formality: str | None = Query(None),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    q = db.query(Garment).filter((Garment.user_id == current_user.id) | (Garment.is_catalog == True))
+    if type:
+        q = q.filter(Garment.type == type)
+    if dominant_color:
+        q = q.filter(Garment.dominant_color == dominant_color)
+    if season:
+        q = q.filter(Garment.season == season)
+    if formality:
+        q = q.filter(Garment.formality == formality)
+    items = q.all()
     return items
 
 

@@ -5,6 +5,7 @@ from ..models.garment import Garment
 from ..models.outfit import Outfit
 from ..schemas.outfit import OutfitCreate, OutfitOut
 from ..core.config import settings
+from ..services.rules import TOP_TYPES, BOTTOM_TYPES, LAYER_TYPES, SHOE_TYPES, validate_outfit, categorize
 
 router = APIRouter(prefix="/outfits", tags=["outfits"])
 
@@ -51,27 +52,43 @@ def generate_outfits(
         return q
 
     pool = pool_query().all()
+    tops, bottoms, layers, shoes = categorize(pool)
 
-    results: list[OutfitOut] = []
-    # Very simple combinatorics: try pairing base with items of different categories
-    tops = [g for g in pool if g.type in {"shirt", "tshirt", "blouse", "sweater"}]
-    bottoms = [g for g in pool if g.type in {"pants", "jeans", "skirt", "shorts"}]
-    layers = [g for g in pool if g.type in {"jacket", "coat", "blazer", "cardigan"}]
-    shoes = [g for g in pool if g.type in {"sneakers", "boots", "heels", "loafers"}]
+    # Anchor the base garment into the appropriate slot
+    def base_top():
+        return base if base.type in TOP_TYPES else (tops[0] if tops else None)
 
-    def take_first(lst: list[Garment] | None) -> int | None:
-        return lst[0].id if lst else None
+    def base_bottom():
+        return base if base.type in BOTTOM_TYPES else (bottoms[0] if bottoms else None)
 
-    for i in range(n):
-        outfit = Outfit(
-            user_id=current_user.id,
-            top_id=base.id if base.type in {"shirt", "tshirt", "blouse", "sweater"} else take_first(tops),
-            bottom_id=base.id if base.type in {"pants", "jeans", "skirt", "shorts"} else take_first(bottoms),
-            layers_id=take_first(layers),
-            shoes_id=take_first(shoes),
-            style=style,
-            occasion=occasion,
-        )
-        results.append(OutfitOut.model_validate(outfit))
+    def pick(lst):
+        return lst[0] if lst else None
 
-    return results
+    suggestions: list[OutfitOut] = []
+    tries = 0
+    # Build up to n valid outfits using simple iteration of pools
+    for t in ([base] if base.type in TOP_TYPES else tops):
+        for b in ([base] if base.type in BOTTOM_TYPES else bottoms):
+            lay = pick(layers)
+            sh = pick(shoes)
+            if validate_outfit(t, b, lay, sh):
+                outfit = Outfit(
+                    user_id=current_user.id,
+                    top_id=t.id if t else None,
+                    bottom_id=b.id if b else None,
+                    layers_id=lay.id if lay else None,
+                    shoes_id=sh.id if sh else None,
+                    style=style,
+                    occasion=occasion,
+                )
+                suggestions.append(OutfitOut.model_validate(outfit))
+                if len(suggestions) >= n:
+                    return suggestions
+            tries += 1
+            if tries > 200:  # avoid long loops on tiny pools
+                break
+        if len(suggestions) >= n or tries > 200:
+            break
+
+    # If not enough, return whatever we have (could be empty if pool too small)
+    return suggestions
